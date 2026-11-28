@@ -159,13 +159,13 @@ fn main() !void {
         try renderer.cmdFill(0, ground_y, common.WIDTH, common.HEIGHT - ground_y, ground_color);
 
         // Text
-        const text2 = "S";
+        const text2 = "SPA";
         for (0..text2.len) |i| {
             const c = text2[i];
-            try renderer.cmdSprite(@intCast(i * char_width), 0, char_width, char_height, getFontVramAddr(c, 0), 1, 1, 1);
+            try renderer.cmdSprite(@intCast(i * char_width), 0, char_width, char_height, getFontVramAddr(c, 0), 0, 1, 1);
         }
 
-        try renderer.cmdTiles(0, 8, char_height, 0, @intCast(text.len), @intCast(FONT_VRAM_ADDR_OFFSET), char_width, 1, char_height, 1, 1);
+        try renderer.cmdTiles(0, 8, char_height, 0, @intCast(text.len), @intCast(FONT_VRAM_ADDR_OFFSET), 3, 1, 1, 0, 1);
 
         var line = mmio.waitForNextLine();
         while (line != 0) {
@@ -175,7 +175,7 @@ fn main() !void {
         while (line < common.HEIGHT) {
             var command_encoder = CommandEncoder.init();
             renderer.renderLine(&command_encoder, line);
-            command_encoder.cmdEndLine();
+            command_encoder.writeCommand(CommandEncoder.Command.endLine());
 
             line = mmio.waitForNextLine();
         }

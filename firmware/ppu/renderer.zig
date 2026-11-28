@@ -15,29 +15,16 @@ pub const Renderer = struct {
         y: u10,
         height: u10,
 
-        param: union(Kind) {
-            fill: struct {
-                width: u10,
-                color: common.Rgba,
-            },
+        stride_info: union {
+            raw: u8,
             sprite: struct {
-                width: u10,
-                vram_addr: mmio.VramAddr,
-                vram_bits: u32,
-                row_stride: u8,
-                cram_addr_offset: mmio.CramAddr,
+                row_word_stride: u8,
+                row_bit_stride: u5,
             },
-            tiles: struct {
-                tilemap_vram_addr: mmio.VramAddr,
-                tile_count: u8,
-                tileset_vram_addr: mmio.VramAddr,
-                tile_width: u32,
-                tile_row_stride: u8,
-                tile_stride: u32,
-                vram_bits: u32,
-                cram_addr_offset: mmio.CramAddr,
-            },
+            tiles: u8,
         },
+
+        raw: CommandEncoder.Command,
     };
 
     const BUCKET_COUNT = 8;
@@ -98,10 +85,20 @@ pub const Renderer = struct {
         }
         const rel_y = line - cmd.y;
 
-        switch (cmd.param) {
-            .fill => |fill| encoder.cmdFill(cmd.x, cmd.x + fill.width, fill.color.toRawBits()),
-            .sprite => |sprite| encoder.cmdSpan(cmd.x, sprite.width, sprite.vram_addr + rel_y * sprite.row_stride, sprite.vram_bits, sprite.cram_addr_offset),
-            .tiles => |tiles| encoder.cmdTiles(cmd.x, tiles.tilemap_vram_addr, tiles.tile_count, tiles.tileset_vram_addr + rel_y * tiles.tile_row_stride, tiles.tile_width, tiles.tile_stride, tiles.vram_bits, tiles.cram_addr_offset),
+        switch (cmd.raw.kind) {
+            .span => {
+                var raw = cmd.raw;
+                const bit_offset = @as(u10, @intCast(raw.payload.span.vram_bit_offset)) + cmd.stride_info.sprite.row_bit_stride * rel_y;
+                raw.payload.span.vram_word_addr += cmd.stride_info.sprite.row_word_stride * rel_y + bit_offset >> 5;
+                raw.payload.span.vram_bit_offset = @intCast(bit_offset);
+                encoder.writeCommand(raw);
+            },
+            .tiles => {
+                var raw = cmd.raw;
+                raw.payload.tiles.tileset_vram_addr += cmd.stride_info.tiles * rel_y;
+                encoder.writeCommand(raw);
+            },
+            else => encoder.writeCommand(cmd.raw),
         }
     }
 
@@ -128,45 +125,30 @@ pub const Renderer = struct {
             .x = x,
             .y = y,
             .height = height,
-            .param = .{ .fill = .{
-                .width = width,
-                .color = color,
-            } },
+            .stride_info = .{ .raw = 0 },
+            .raw = .fill(x, x + width, color.toRawBits()),
         });
         try self.addLastCommandToBuckets();
     }
 
-    pub fn cmdSprite(self: *Renderer, x: u10, y: u10, width: u10, height: u10, vram_addr: mmio.VramAddr, vram_bits: u32, row_stride: u8, cram_addr_offset: mmio.CramAddr) !void {
+    pub fn cmdSprite(self: *Renderer, x: u10, y: u10, width: u10, height: u10, vram_addr: mmio.VramAddr, vram_bits_log2: u2, row_stride: u8, cram_addr_offset: mmio.CramAddr) !void {
         try self.commands.append(self.allocator, .{
             .x = x,
             .y = y,
             .height = height,
-            .param = .{ .sprite = .{
-                .width = width,
-                .vram_addr = vram_addr,
-                .vram_bits = vram_bits,
-                .row_stride = row_stride,
-                .cram_addr_offset = cram_addr_offset,
-            } },
+            .stride_info = .{ .sprite = .{ .row_word_stride = row_stride >> 2, .row_bit_stride = @intCast((row_stride & 0x3) * 8) } },
+            .raw = .span(x, width, @intCast(vram_addr >> 2), vram_bits_log2, @intCast((vram_addr & 0x3) * 8), cram_addr_offset),
         });
         try self.addLastCommandToBuckets();
     }
 
-    pub fn cmdTiles(self: *Renderer, x: u10, y: u10, height: u10, tilemap_vram_addr: mmio.VramAddr, tile_count: u8, tileset_vram_addr: mmio.VramAddr, tile_width: u32, tile_row_stride: u8, tile_stride: u32, vram_bits: u32, cram_addr_offset: mmio.CramAddr) !void {
+    pub fn cmdTiles(self: *Renderer, x: u10, y: u10, height: u10, tilemap_vram_word_addr: mmio.VramWordAddr, tile_count: u8, tileset_vram_addr: mmio.VramAddr, tile_width_log2: u3, tile_row_stride: u8, tile_stride_word_log2: u3, vram_bits_log2: u2, cram_addr_offset: mmio.CramAddr) !void {
         try self.commands.append(self.allocator, .{
             .x = x,
             .y = y,
             .height = height,
-            .param = .{ .tiles = .{
-                .tilemap_vram_addr = tilemap_vram_addr,
-                .tile_count = tile_count,
-                .tileset_vram_addr = tileset_vram_addr,
-                .tile_width = tile_width,
-                .tile_row_stride = tile_row_stride,
-                .tile_stride = tile_stride,
-                .vram_bits = vram_bits,
-                .cram_addr_offset = cram_addr_offset,
-            } },
+            .stride_info = .{ .tiles = tile_row_stride },
+            .raw = .tiles(x, tilemap_vram_word_addr, tile_count, tileset_vram_addr, tile_width_log2, tile_stride_word_log2, vram_bits_log2, cram_addr_offset),
         });
         try self.addLastCommandToBuckets();
     }

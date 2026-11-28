@@ -27,6 +27,7 @@ pub fn writeCram(addr: CramAddr, color: u32) void {
     ptr.* = color;
 }
 
+pub const VramWordAddr = u12;
 pub const VramAddr = u14;
 
 pub fn writeVram(addr: VramAddr, value: u8) void {
