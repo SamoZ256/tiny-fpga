@@ -1,0 +1,14 @@
+--indentation_spaces=4
+--wrap_spaces=4
+--column_limit=200
+--port_declarations_alignment=preserve
+--named_port_alignment=preserve
+--named_parameter_alignment=preserve
+--struct_union_members_alignment=preserve
+--module_net_variable_alignment=preserve
+--formal_parameters_alignment=preserve
+--case_items_alignment=preserve
+--assignment_statement_alignment=preserve
+--enum_assignment_statement_alignment=preserve
+--class_member_variable_alignment=preserve
+--distribution_items_alignment=preserve

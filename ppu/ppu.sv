@@ -1,5 +1,6 @@
 // Picture processing unit
 
+import core::*;
 import ppu::*;
 
 package PpuCommandKind;
@@ -16,13 +17,12 @@ module Ppu (
     input logic clk,
     input logic cpu_clk,
 
+    output logic [RAM_ADDRESSABLE_ADDR_WIDTH-1:0] ram_r_addr,
+    input logic [RAM_DATA_WIDTH-1:0] ram_dout,
+
     input logic [CRAM_ADDR_WIDTH-1:0] cram_w_addr,
     input logic [3:0] cram_w_strobe,
     input logic [CRAM_DATA_WIDTH-1:0] cram_din,
-
-    input logic [VRAM_ADDR_WIDTH-1:0] vram_w_addr,
-    input logic [3:0] vram_w_strobe,
-    input logic [VRAM_DATA_WIDTH-1:0] vram_din,
 
     input logic [CMDRAM_ADDR_WIDTH-1:0] cmdram_w_addr,
     input logic [7:0] cmdram_w_strobe,
@@ -36,7 +36,7 @@ module Ppu (
     VgaCounter #(
         .LINE(vga::LINE),
         .SCREEN(vga::SCREEN),
-        .START_X(1),  // TODO: will need more once VRAM and CRAM reading is implemented
+        .START_X(1),
         .START_Y(1)
     ) counter (
         .clk(clk),
@@ -60,10 +60,15 @@ module Ppu (
         end
     end
 
+    // RAM
+    logic [RAM_DATA_WIDTH-1:0] prev_ram_dout;
+    logic [RAM_DATA_WIDTH * 2 - 1:0] ram_douts;
+    assign ram_douts = {ram_dout, prev_ram_dout};
+
     // CRAM
     logic [CRAM_ADDR_WIDTH-1:0] cram_r_addrs[LANES];
     logic [CRAM_DATA_WIDTH-1:0] cram_douts  [LANES];
-    Vram #(
+    Ram #(
         .ADDR_WIDTH (CRAM_ADDR_WIDTH),
         .DATA_WIDTH (CRAM_DATA_WIDTH),
         .SIZE       (CRAM_SIZE),
@@ -79,33 +84,11 @@ module Ppu (
         .din(cram_din)
     );
 
-    // VRAM
-    logic [VRAM_ADDR_WIDTH-1:0] vram_r_addr;
-    logic [VRAM_DATA_WIDTH-1:0] vram_douts_raw[2];
-    Vram #(
-        .ADDR_WIDTH (VRAM_ADDR_WIDTH),
-        .DATA_WIDTH (VRAM_DATA_WIDTH),
-        .SIZE       (VRAM_SIZE),
-        .NUM_R_PORTS(2)
-    ) vram (
-        .r_clks ({clk, clk}),
-        .r_addrs({vram_r_addr, vram_r_addr + 1}),
-        .douts  (vram_douts_raw),
-
-        .w_clk(cpu_clk),
-        .w_addr(vram_w_addr),
-        .w_strobe(vram_w_strobe),
-        .din(vram_din)
-    );
-
-    logic [VRAM_DATA_WIDTH * 2 - 1:0] vram_douts;
-    assign vram_douts = {vram_douts_raw[1], vram_douts_raw[0]};
-
     // Command RAM
     logic [CMDRAM_ADDR_WIDTH-1:0] cmdram_r_addr;
     logic [COMMAND_SIZE-1:0] cmdram_douts_raw[2];
     for (genvar i = 0; i < 2; i++) begin : cmdram
-        SinglePortVram #(
+        SinglePortRam #(
             .ADDR_WIDTH(CMDRAM_ADDR_WIDTH),
             .DATA_WIDTH(COMMAND_SIZE),
             .SIZE      (CMDRAM_SIZE)
@@ -153,9 +136,9 @@ module Ppu (
 
     typedef struct packed {
         logic [7:0]  cram_addr_offset;
-        logic [4:0]  vram_bit_offset;
-        logic [1:0]  vram_bits_log2;
-        logic [11:0] vram_addr;
+        logic [4:0]  ram_bit_offset;
+        logic [1:0]  ram_bits_log2;
+        logic [11:0] ram_addr;
         logic [9:0] len;
         logic [9:0]  begin_x;
     } Span;
@@ -170,12 +153,12 @@ module Ppu (
     typedef struct packed {
         logic reserved;
         logic [7:0] cram_addr_offset;
-        logic [1:0] vram_bits_log2;
+        logic [1:0] ram_bits_log2;
         logic [2:0] tile_stride_log2;
         logic [2:0] tile_width_log2;
-        logic [13:0] tileset_vram_logical_addr;
+        logic [13:0] tileset_ram_logical_addr;
         logic [7:0] tile_count;
-        logic [11:0] tilemap_vram_addr;
+        logic [11:0] tilemap_ram_addr;
         logic [9:0] begin_x;
     } TilesParam;
     TilesParam tiles_param;
@@ -210,22 +193,24 @@ module Ppu (
     Rgba fill_color;
 
     Span span;
-    logic [$clog2(VRAM_DATA_WIDTH):0] span_vram_dout_bit_offset;
-    assign span_vram_dout_bit_offset = 6'(LANES * VRAM_LOGICAL_DATA_WIDTH) - (6'(span.begin_x[LANES_LOG2-1:0]) << span.vram_bits_log2) + 6'(span.vram_bit_offset);
+    logic [$clog2(RAM_DATA_WIDTH):0] span_ram_dout_bit_offset;
+    assign span_ram_dout_bit_offset = 6'(LANES * RAM_LOGICAL_DATA_WIDTH) - (6'(span.begin_x[LANES_LOG2-1:0]) << span.ram_bits_log2) + 6'(span.ram_bit_offset);
 
     logic [7:0] tile;
 
-    logic [$clog2(VRAM_DATA_WIDTH):0] vram_dout_bit_offset;
-    logic [$clog2(VRAM_DATA_WIDTH)+1:0] next_vram_dout_bit_offset;
-    assign next_vram_dout_bit_offset = vram_dout_bit_offset + (LANES << span.vram_bits_log2);
+    logic [$clog2(RAM_DATA_WIDTH):0] ram_dout_bit_offset;
+    logic [$clog2(RAM_DATA_WIDTH)+1:0] next_ram_dout_bit_offset;
+    assign next_ram_dout_bit_offset = ram_dout_bit_offset + (LANES << span.ram_bits_log2);
 
-    logic [$clog2(VRAM_DATA_WIDTH):0] vram_dout_bit_offset_delayed1;
+    logic advance_delayed1 = 0;
+
+    logic [$clog2(RAM_DATA_WIDTH):0] ram_dout_bit_offset_delayed1;
     Delayer #(
-        .T(logic [$clog2(VRAM_DATA_WIDTH):0])
+        .T(logic [$clog2(RAM_DATA_WIDTH):0])
     ) delayer (
         .clk(clk),
-        .in (vram_dout_bit_offset),
-        .out(vram_dout_bit_offset_delayed1)
+        .in (ram_dout_bit_offset),
+        .out(ram_dout_bit_offset_delayed1)
     );
 
     logic draw_enable = 0;
@@ -233,7 +218,7 @@ module Ppu (
     always_comb begin
         // CRAM read
         for (int unsigned i = 0; i < LANES; i++) begin
-            cram_r_addrs[i] = span.cram_addr_offset + (8'(vram_douts >> ((6'(i) << span.vram_bits_log2) + vram_dout_bit_offset_delayed1)) & ((1 << (1 << span.vram_bits_log2)) - 1));
+            cram_r_addrs[i] = span.cram_addr_offset + (8'(ram_douts >> ((6'(i) << span.ram_bits_log2) + ram_dout_bit_offset_delayed1)) & ((1 << (1 << span.ram_bits_log2)) - 1));
         end
 
         crnt_draw_end = '0;
@@ -317,26 +302,41 @@ module Ppu (
                 State_span_prepare: begin
                     crnt_x <= span.begin_x;
                     crnt_end_x <= span.begin_x + span.len;
-                    vram_r_addr <= span.vram_addr - 1 + 12'(span_vram_dout_bit_offset[$clog2(VRAM_DATA_WIDTH)]);
-                    vram_dout_bit_offset <= {1'b0, span_vram_dout_bit_offset[$clog2(VRAM_DATA_WIDTH)-1:0]};
-                    mem_counter <= 1;  // Wait for the memory to get fetched
+                    ram_r_addr <= span.ram_addr - 1 + 12'(span_ram_dout_bit_offset[$clog2(RAM_DATA_WIDTH)]);
+                    ram_dout_bit_offset <= {1'b0, span_ram_dout_bit_offset[$clog2(RAM_DATA_WIDTH)-1:0]};
+                    mem_counter <= 2;  // Wait for the memory to get fetched
+                    advance_delayed1 <= 0;
                     state <= State_span_fetch;
                 end
                 State_span_fetch: begin
+                    advance_delayed1 <= 0;
+
                     if (mem_counter == 0) begin
                         draw_enable <= 1;
                     end else begin
+                        if (mem_counter == 2) begin
+                            ram_r_addr <= ram_r_addr + 1;
+                        end else if (mem_counter == 1) begin
+                            prev_ram_dout <= ram_dout;
+                        end
                         mem_counter <= mem_counter - 1;
                     end
 
-                    if (next_vram_dout_bit_offset[$clog2(VRAM_DATA_WIDTH)]) begin
-                        vram_r_addr <= vram_r_addr + 1;
+                    if (mem_counter <= 1) begin
+                        if (next_ram_dout_bit_offset[$clog2(RAM_DATA_WIDTH)]) begin
+                            ram_r_addr <= ram_r_addr + 1;
+                            advance_delayed1 <= 1;
+                        end
+                        ram_dout_bit_offset <= {1'b0, next_ram_dout_bit_offset[$clog2(RAM_DATA_WIDTH)-1:0]};
                     end
-                    vram_dout_bit_offset <= {1'b0, next_vram_dout_bit_offset[$clog2(VRAM_DATA_WIDTH)-1:0]};
+
+                    if (advance_delayed1) begin
+                        prev_ram_dout <= ram_dout;
+                    end
                 end
                 State_tiles_prepare: begin
                     if (tile < tiles_param.tile_count) begin
-                        vram_r_addr <= tiles_param.tilemap_vram_addr + 12'(tile[7:LANES_LOG2]);
+                        ram_r_addr <= tiles_param.tilemap_ram_addr + 12'(tile[7:LANES_LOG2]);
                         mem_counter <= 1;  // Wait for the memory to get fetched
                         state <= State_tiles_fetch;
                     end else begin
@@ -348,9 +348,9 @@ module Ppu (
                         span <= '{
                             begin_x: tiles_param.begin_x + (10'(tile) << tiles_param.tile_width_log2),
                             len: 1 << tiles_param.tile_width_log2,
-                            vram_addr: tiles_param.tileset_vram_logical_addr[VRAM_LOGICAL_ADDR_WIDTH-1:2] + ({4'b0, vram_douts[32'(tile[LANES_LOG2-1:0]) * VRAM_LOGICAL_DATA_WIDTH +: VRAM_LOGICAL_DATA_WIDTH]} << tiles_param.tile_stride_log2),
-                            vram_bits_log2: tiles_param.vram_bits_log2,
-                            vram_bit_offset: {3'b0, tiles_param.tileset_vram_logical_addr[1:0]} * VRAM_LOGICAL_DATA_WIDTH,
+                            ram_addr: tiles_param.tileset_ram_logical_addr[RAM_LOGICAL_ADDRESSABLE_ADDR_WIDTH-1:2] + ({4'b0, ram_dout[32'(tile[LANES_LOG2-1:0]) * RAM_LOGICAL_DATA_WIDTH +: RAM_LOGICAL_DATA_WIDTH]} << tiles_param.tile_stride_log2),
+                            ram_bits_log2: tiles_param.ram_bits_log2,
+                            ram_bit_offset: {3'b0, tiles_param.tileset_ram_logical_addr[1:0]} * RAM_LOGICAL_DATA_WIDTH,
                             cram_addr_offset: tiles_param.cram_addr_offset
                         };
                         tile <= tile + 1;

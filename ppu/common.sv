@@ -1,16 +1,16 @@
+import core::*;
+
 package ppu;
     localparam unsigned LANES = 4;
     localparam unsigned LANES_LOG2 = $clog2(LANES);
 
+    localparam unsigned RAM_LOGICAL_ADDRESSABLE_ADDR_WIDTH = 14;
+    localparam unsigned RAM_ADDRESSABLE_ADDR_WIDTH = RAM_LOGICAL_ADDRESSABLE_ADDR_WIDTH - LANES_LOG2;
+    localparam unsigned RAM_LOGICAL_DATA_WIDTH = RAM_DATA_WIDTH / LANES;
+
     localparam unsigned CRAM_ADDR_WIDTH = 8;
     localparam unsigned CRAM_DATA_WIDTH = 32;
     localparam unsigned CRAM_SIZE = 2 ** CRAM_ADDR_WIDTH;
-
-    localparam unsigned VRAM_LOGICAL_ADDR_WIDTH = 14;
-    localparam unsigned VRAM_ADDR_WIDTH = VRAM_LOGICAL_ADDR_WIDTH - LANES_LOG2;
-    localparam unsigned VRAM_LOGICAL_DATA_WIDTH = 8;
-    localparam unsigned VRAM_DATA_WIDTH = VRAM_LOGICAL_DATA_WIDTH * LANES;
-    localparam unsigned VRAM_SIZE = 2 ** VRAM_ADDR_WIDTH;
 
     localparam unsigned CMDRAM_ADDR_WIDTH = 8;
     localparam unsigned COMMAND_SIZE = 64;

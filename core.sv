@@ -1,4 +1,6 @@
-module core (
+import core::*;
+
+module Core (
     input logic clk,
     input logic clk_pixel,
 
@@ -27,25 +29,29 @@ module core (
     );
 
     // RAM
-    localparam RAM_ADDR_WIDTH = 11;
-    localparam RAM_PHYSICAL_ADDR_SPACE_SIZE = 2 ** RAM_ADDR_WIDTH;
+    logic [29:0] ram_addr;
+    logic [RAM_ADDR_WIDTH-1:0] ppu_ram_addr;
+    logic [3:0] ram_w_strobe;
+    logic [RAM_DATA_WIDTH-1:0] ram_din;
+    logic [RAM_DATA_WIDTH-1:0] ram_douts[2];
 
-    wire [29:0] ram_addr;
-    wire [3:0] ram_w_strobe;
-    wire [31:0] ram_din;
-    wire [31:0] ram_dout;
+    wire [ 3:0] ram_w_strobe_physical = ram_addr < RAM_SIZE ? ram_w_strobe : 4'b0;
 
-    wire [ 3:0] ram_w_strobe_physical = ram_addr < RAM_PHYSICAL_ADDR_SPACE_SIZE ? ram_w_strobe : 4'b0;
-
-    ram #(
-        .ADDR_WIDTH(RAM_ADDR_WIDTH),
-        .FILENAME  ("firmware/firmware.hex")
+    Ram #(
+        .ADDR_WIDTH (RAM_ADDR_WIDTH),
+        .DATA_WIDTH (RAM_DATA_WIDTH),
+        .SIZE       (RAM_SIZE),
+        .NUM_R_PORTS(2),
+        .INIT_FILE("firmware/firmware.hex")
     ) ram (
-        .clk(clk),
-        .address(ram_addr[10:0]),
+        .r_clks ({clk, clk_pixel}),
+        .r_addrs({ram_addr[RAM_ADDR_WIDTH-1:0], ppu_ram_addr}),
+        .douts  (ram_douts),
+
+        .w_clk(clk),
+        .w_addr(ram_addr[RAM_ADDR_WIDTH-1:0]),
         .w_strobe(ram_w_strobe_physical),
-        .din(ram_din),
-        .dout(ram_dout)
+        .din(ram_din)
     );
 
     logic [31:0] ram_mapped_dout;
@@ -72,11 +78,6 @@ module core (
     logic [3:0] cram_w_strobe;
     logic [ppu::CRAM_DATA_WIDTH-1:0] cram_din;
 
-    logic [ppu::VRAM_ADDR_WIDTH-1:0] vram_w_addr;
-    assign vram_w_addr = ram_addr[ppu::VRAM_ADDR_WIDTH-1:0];
-    logic [3:0] vram_w_strobe;
-    logic [ppu::VRAM_DATA_WIDTH-1:0] vram_din;
-
     logic [ppu::CMDRAM_ADDR_WIDTH-1:0] cmdram_w_addr;
     assign cmdram_w_addr = ram_addr[ppu::CMDRAM_ADDR_WIDTH:1];
     logic [7:0] cmdram_w_strobe;
@@ -85,18 +86,17 @@ module core (
     ppu::Rgb color;
     logic [9:0] target_line;
     Ppu ppu (
-       	.clk  (clk_pixel),
+        .clk  (clk_pixel),
         .cpu_clk(clk),
+        .ram_r_addr(ppu_ram_addr),
+        .ram_dout(ram_douts[1]),
         .cram_w_addr(cram_w_addr),
         .cram_w_strobe(cram_w_strobe),
         .cram_din(cram_din),
-        .vram_w_addr(vram_w_addr),
-        .vram_w_strobe(vram_w_strobe),
-        .vram_din(vram_din),
         .cmdram_w_addr(cmdram_w_addr),
         .cmdram_w_strobe(cmdram_w_strobe),
         .cmdram_din(cmdram_din),
-       	.color(color),
+        .color(color),
         .cpu_target_line(target_line)
     );
 
@@ -123,12 +123,11 @@ module core (
     localparam MMIO_SCR_HEIGHT_ADDR = 32'h04000003;
     localparam MMIO_TARGET_LINE_ADDR = 32'h04000004;
     localparam MMIO_CRAM_ADDR = 32'h09000000;
-    localparam MMIO_VRAM_ADDR = 32'h0a000000;
-    localparam MMIO_CMDRAM_ADDR = 32'h0b000000;
+    localparam MMIO_CMDRAM_ADDR = 32'h0a000000;
 
     // Read
     always_comb begin
-        ram_mapped_dout = ram_addr < RAM_PHYSICAL_ADDR_SPACE_SIZE ? ram_dout : 32'b0;
+        ram_mapped_dout = ram_addr < RAM_SIZE ? ram_douts[0] : 32'b0;
         case (ram_addr)
             MMIO_BTN_ADDR: ram_mapped_dout = {30'b0, btn};
             MMIO_SCR_WIDTH_ADDR: ram_mapped_dout = 640; // TODO: don't hardcode
@@ -148,18 +147,12 @@ module core (
         cram_w_strobe = '0;
         cram_din = '0;
 
-        vram_w_strobe = '0;
-        vram_din = '0;
-
         cmdram_w_strobe = '0;
         cmdram_din = '0;
 
         if (ram_addr >= MMIO_CRAM_ADDR && ram_addr < MMIO_CRAM_ADDR + ppu::CRAM_SIZE) begin
             cram_w_strobe = ram_w_strobe[3:0];
             cram_din = ram_din[ppu::CRAM_DATA_WIDTH-1:0];
-        end else if (ram_addr >= MMIO_VRAM_ADDR && ram_addr < MMIO_VRAM_ADDR + ppu::VRAM_SIZE) begin
-            vram_w_strobe = ram_w_strobe;
-            vram_din = ram_din[ppu::VRAM_DATA_WIDTH-1:0];
         end else if (ram_addr >= MMIO_CMDRAM_ADDR && ram_addr < MMIO_CMDRAM_ADDR + ppu::CMDRAM_SIZE * 2) begin
             if (ram_addr[0]) begin
                 cmdram_w_strobe = {ram_w_strobe, 4'b0};

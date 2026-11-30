@@ -20,6 +20,9 @@ pub fn waitForNextLine() u10 {
     return line;
 }
 
+pub const PpuRamWordAddr = u12;
+pub const PpuRamAddr = u14;
+
 pub const CramAddr = u8;
 
 pub fn writeCram(addr: CramAddr, color: u32) void {
@@ -27,16 +30,9 @@ pub fn writeCram(addr: CramAddr, color: u32) void {
     ptr.* = color;
 }
 
-pub const VramAddr = u14;
-
-pub fn writeVram(addr: VramAddr, value: u8) void {
-    const ptr = @as(*volatile u8, @ptrFromInt(0x28000000 + @as(u32, @intCast(addr))));
-    ptr.* = value;
-}
-
 pub const CmdramAddr = u8;
 
 pub fn writeCmdram(addr: CmdramAddr, cmd: u64) void {
-    const ptr = @as(*volatile u64, @ptrFromInt(0x2c000000 + @as(u32, @intCast(addr)) * @sizeOf(u64)));
+    const ptr = @as(*volatile u64, @ptrFromInt(0x28000000 + @as(u32, @intCast(addr)) * @sizeOf(u64)));
     ptr.* = cmd;
 }

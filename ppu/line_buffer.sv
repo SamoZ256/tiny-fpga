@@ -16,7 +16,7 @@ module PpuLineBuffer (
     Delayer #(
         .T(logic [LINE_BUFFER_LOGICAL_ADDR_WIDTH-1:0]),
         .CYCLE_DELAY(1)
-    ) r_addr_delayer2(
+    ) r_addr_delayer2 (
         .clk(clk),
         .in(r_addr),
         .out(r_addr_delayed1)
@@ -26,7 +26,7 @@ module PpuLineBuffer (
     Delayer #(
         .T(LineBufferLanesAddr),
         .CYCLE_DELAY(2)
-    ) w_addr_delayer2(
+    ) w_addr_delayer2 (
         .clk(clk),
         .in(w_addr),
         .out(w_addr_delayed2)
@@ -36,7 +36,7 @@ module PpuLineBuffer (
     Delayer #(
         .T(LineBufferLanesWStrobe),
         .CYCLE_DELAY(2)
-    ) w_strobe_delayer2(
+    ) w_strobe_delayer2 (
         .clk(clk),
         .in(w_strobe),
         .out(w_strobe_delayed2)
@@ -46,7 +46,7 @@ module PpuLineBuffer (
     Delayer #(
         .T(RgbaLanes),
         .CYCLE_DELAY(1)
-    ) din_delayer1(
+    ) din_delayer1 (
         .clk(clk),
         .in(din),
         .out(din_delayed1)
@@ -56,7 +56,7 @@ module PpuLineBuffer (
     Delayer #(
         .T(logic),
         .CYCLE_DELAY(1)
-    ) bank_sel_delayer1(
+    ) bank_sel_delayer1 (
         .clk(clk),
         .in(bank_sel),
         .out(bank_sel_delayed1)
@@ -66,7 +66,7 @@ module PpuLineBuffer (
     Delayer #(
         .T(logic),
         .CYCLE_DELAY(1)
-    ) bank_sel_delayer2(
+    ) bank_sel_delayer2 (
         .clk(clk),
         .in(bank_sel_delayed1),
         .out(bank_sel_delayed2)
@@ -76,7 +76,7 @@ module PpuLineBuffer (
     RgbLanes din_resolved;
     LineBufferLanes douts_raw[2];
     for (genvar i = 0; i < 2; i++) begin : line_buffers
-        SinglePortVram #(
+        SinglePortRam #(
             .ADDR_WIDTH(LINE_BUFFER_ADDR_WIDTH),
             .DATA_WIDTH(LINE_BUFFER_DATA_WIDTH),
             .W_STROBE_WIDTH(LANES),
@@ -99,11 +99,11 @@ module PpuLineBuffer (
     for (genvar i = 0; i < LANES; i++) begin : color_resolvers
         Rgb crnt_blend_dout;
         assign crnt_blend_dout = blend_dout[i];
-        PpuColorResolver color_resolver(
+        PpuColorResolver color_resolver (
             .clk(clk),
             .src(din_delayed1[i]),
-           	.dst(crnt_blend_dout),
-           	.res(din_resolved[i])
+            .dst(crnt_blend_dout),
+            .res(din_resolved[i])
         );
     end
 
