@@ -17,20 +17,20 @@ pub const CommandEncoder = struct {
             span: packed struct(u61) {
                 begin_x: u10,
                 len: u10,
-                vram_word_addr: mmio.VramWordAddr,
-                vram_bits_log2: u2,
-                vram_bit_offset: u5,
+                ram_word_addr: mmio.PpuRamWordAddr,
+                ram_bits_log2: u2,
+                ram_bit_offset: u5,
                 cram_addr_offset: u8,
                 reserved: u14 = 0,
             },
             tiles: packed struct(u61) {
                 begin_x: u10,
-                tilemap_vram_word_addr: mmio.VramWordAddr,
+                tilemap_ram_word_addr: mmio.PpuRamWordAddr,
                 tile_count: u8,
-                tileset_vram_addr: mmio.VramAddr,
+                tileset_ram_addr: mmio.PpuRamAddr,
                 tile_width_log2: u3,
                 tile_stride_word_log2: u3,
-                vram_bits_log2: u2,
+                ram_bits_log2: u2,
                 cram_addr_offset: u8,
                 reserved: u1 = 0,
             },
@@ -48,26 +48,26 @@ pub const CommandEncoder = struct {
             } } };
         }
 
-        pub fn span(begin_x: u10, len: u10, vram_word_addr: mmio.VramWordAddr, vram_bits_log2: u2, vram_bit_offset: u5, cram_addr_offset: mmio.CramAddr) Command {
+        pub fn span(begin_x: u10, len: u10, ram_word_addr: mmio.PpuRamWordAddr, ram_bits_log2: u2, ram_bit_offset: u5, cram_addr_offset: mmio.CramAddr) Command {
             return .{ .kind = .span, .payload = .{ .span = .{
                 .begin_x = begin_x,
                 .len = len,
-                .vram_word_addr = vram_word_addr,
-                .vram_bits_log2 = vram_bits_log2,
-                .vram_bit_offset = vram_bit_offset,
+                .ram_word_addr = ram_word_addr,
+                .ram_bits_log2 = ram_bits_log2,
+                .ram_bit_offset = ram_bit_offset,
                 .cram_addr_offset = cram_addr_offset,
             } } };
         }
 
-        pub fn tiles(begin_x: u10, tilemap_vram_word_addr: mmio.VramWordAddr, tile_count: u8, tileset_vram_addr: mmio.VramAddr, tile_width_log2: u3, tile_stride_word_log2: u3, vram_bits_log2: u2, cram_addr_offset: mmio.CramAddr) Command {
+        pub fn tiles(begin_x: u10, tilemap_ram_word_addr: mmio.PpuRamWordAddr, tile_count: u8, tileset_ram_addr: mmio.PpuRamAddr, tile_width_log2: u3, tile_stride_word_log2: u3, ram_bits_log2: u2, cram_addr_offset: mmio.CramAddr) Command {
             return .{ .kind = .tiles, .payload = .{ .tiles = .{
                 .begin_x = begin_x,
-                .tilemap_vram_word_addr = tilemap_vram_word_addr,
+                .tilemap_ram_word_addr = tilemap_ram_word_addr,
                 .tile_count = tile_count,
-                .tileset_vram_addr = tileset_vram_addr,
+                .tileset_ram_addr = tileset_ram_addr,
                 .tile_width_log2 = tile_width_log2,
                 .tile_stride_word_log2 = tile_stride_word_log2,
-                .vram_bits_log2 = vram_bits_log2,
+                .ram_bits_log2 = ram_bits_log2,
                 .cram_addr_offset = cram_addr_offset,
             } } };
         }

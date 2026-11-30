@@ -19,7 +19,7 @@ module top (
     // Core
     wire vsync, hsync, de;
     wire [7:0] vga_r, vga_g, vga_b;
-    core core (
+    Core core (
         .clk(clk),
         .clk_pixel(clkp),
         .button(button),

@@ -1,8 +1,9 @@
-SIM_TOP := core
+SIM_TOP := Core
 SIM_SOURCES := \
 	common/delayer.sv \
 	common/debouncer.sv \
 	common/ram.sv \
+	const.sv \
 	rv32_cpu/alu.sv \
 	rv32_cpu/mdu.sv \
 	rv32_cpu/div.sv \
@@ -11,7 +12,6 @@ SIM_SOURCES := \
 	vga/counter.sv \
 	vga/vga.sv \
 	ppu/common.sv \
-	ppu/vram.sv \
 	ppu/multiplier_normalized8.sv \
 	ppu/color_resolver.sv \
 	ppu/line_buffer.sv \

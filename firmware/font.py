@@ -265,10 +265,14 @@ _FONT = (
     b'\x00\x00\x00\x00\x00\x00\x00\x00'
 )
 
+def reverse_bits(byte):
+    return int(f"{byte:08b}"[::-1], 2)
+
 def main():
     output_filename = "font.bin"
     with open(output_filename, "wb") as f:
-        f.write(_FONT)
+        # The PPU reads pixels starting from the least significant bit, so the leftmost pixel must be bit 0
+        f.write(bytes(reverse_bits(byte) for byte in _FONT))
     print(f"Successfully wrote {len(_FONT)} bytes to '{output_filename}'.")
     print(f"Total characters encoded: {len(_FONT) // 8} (Coverage: 0x{FIRST:02x} to 0x{LAST:02x})")
 

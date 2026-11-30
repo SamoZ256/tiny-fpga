@@ -44,27 +44,13 @@ const font_data = @embedFile("font.bin");
 
 const char_width = 8;
 const char_height = 8;
-const bytes_per_char = char_height;
-const char_count = 256;
+//const char_count = 256;
 
-fn getPixelRow(char: u8, y: usize) u8 {
-    const char_offset: usize = @as(usize, char) * bytes_per_char;
-    return @bitReverse(font_data[char_offset + y]);
+fn getFontRamAddr(char: u8, y: u3) [*]const u8 {
+    return font_data[@as(usize, @intCast(char)) * char_height + @as(usize, @intCast(y)) ..].ptr;
 }
 
-const FONT_VRAM_ADDR_OFFSET = 0x200;
-
-fn getFontVramAddr(char: u8, y: u3) mmio.VramAddr {
-    return FONT_VRAM_ADDR_OFFSET + (@as(mmio.VramAddr, char) * char_height + @as(mmio.VramAddr, y));
-}
-
-fn initializeFontVram() void {
-    for (0..char_count) |char| {
-        for (0..char_height) |y| {
-            mmio.writeVram(getFontVramAddr(@intCast(char), @intCast(y)), getPixelRow(@intCast(char), @intCast(y)));
-        }
-    }
-}
+const text align(4) = "Hello, World! This is a very looong text";
 
 var buffer: [4096]u8 = undefined;
 
@@ -83,19 +69,9 @@ fn main() !void {
     mmio.writeCram(4, common.Rgba.initPremultiplied(0x00, 0xff, 0x00, 0xff).toRawBits());
     mmio.writeCram(5, common.Rgba.initPremultiplied(0x00, 0x00, 0xff, 0xff).toRawBits());
 
-    // Font
-    initializeFontVram();
-
-    // Tilemap
-    const text = "Hello, World! This is a very looong text";
-    for (0..text.len) |i| {
-        const c = text[i];
-        mmio.writeVram(@intCast(i), c);
-    }
-
     var allocator = std.heap.FixedBufferAllocator.init(&buffer);
 
-    var renderer = try Renderer.init(allocator.allocator(), common.WIDTH, common.HEIGHT);
+    var renderer = try Renderer.init(allocator.allocator());
     defer renderer.deinit();
 
     const ground_y = 440;
@@ -162,10 +138,10 @@ fn main() !void {
         const text2 = "SPA";
         for (0..text2.len) |i| {
             const c = text2[i];
-            try renderer.cmdSprite(@intCast(i * char_width), 0, char_width, char_height, getFontVramAddr(c, 0), 0, 1, 1);
+            try renderer.cmdSprite(@intCast(i * char_width), 0, char_width, char_height, getFontRamAddr(c, 0), 0, 1, 1);
         }
 
-        try renderer.cmdTiles(0, 8, char_height, 0, @intCast(text.len), @intCast(FONT_VRAM_ADDR_OFFSET), 3, 1, 1, 0, 1);
+        try renderer.cmdTiles(0, 8, char_height, @alignCast(text.ptr), @intCast(text.len), getFontRamAddr(0, 0), 3, 1, 1, 0, 1);
 
         var line = mmio.waitForNextLine();
         while (line != 0) {

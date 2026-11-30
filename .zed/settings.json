@@ -1,0 +1,25 @@
+// Project settings for Zed: https://zed.dev/docs/configuring-zed
+{
+    "languages": {
+        "SystemVerilog": {
+            // slang-server lints (configured in .slang/server.json). Verible stays enabled only so the
+            // Verilog extension keeps its binary downloaded; its lint rules are off (.rules.verible_lint).
+            "language_servers": ["slang", "verible", "!veridian", "!svls"],
+            "tab_size": 4,
+            // Verible's language server can't take formatting flags, so run the formatter directly with
+            // gentle settings (.zed/verible-format.flags) that keep your own alignment and line breaks
+            "formatter": {
+                "external": {
+                    "command": "sh",
+                    "arguments": [
+                        "-c",
+                        "exec sh \"$(git -C \"$(dirname \"$1\")\" rev-parse --show-toplevel)/.zed/verible-format.sh\"",
+                        "sh",
+                        "{buffer_path}",
+                    ],
+                },
+            },
+            "format_on_save": "on",
+        },
+    },
+}
