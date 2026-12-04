@@ -78,13 +78,14 @@ module Core (
     logic [3:0] cram_w_strobe;
     logic [ppu::CRAM_DATA_WIDTH-1:0] cram_din;
 
+    logic [ppu::CMDRAM_ADDR_WIDTH-1:0] cmdram_r_addr = 0;
     logic [ppu::CMDRAM_ADDR_WIDTH-1:0] cmdram_w_addr;
     assign cmdram_w_addr = ram_addr[ppu::CMDRAM_ADDR_WIDTH:1];
     logic [7:0] cmdram_w_strobe;
     logic [ppu::COMMAND_SIZE-1:0] cmdram_din;
 
     ppu::Rgb color;
-    logic [9:0] target_line;
+    logic [9:0] line;
     Ppu ppu (
         .clk  (clk_pixel),
         .cpu_clk(clk),
@@ -93,11 +94,12 @@ module Core (
         .cram_w_addr(cram_w_addr),
         .cram_w_strobe(cram_w_strobe),
         .cram_din(cram_din),
+        .cmdram_r_addr(cmdram_r_addr),
         .cmdram_w_addr(cmdram_w_addr),
         .cmdram_w_strobe(cmdram_w_strobe),
         .cmdram_din(cmdram_din),
         .color(color),
-        .cpu_target_line(target_line)
+        .line(line)
     );
 
     // VGA Signal generator
@@ -121,7 +123,8 @@ module Core (
     localparam MMIO_BTN_ADDR = 32'h04000001;
     localparam MMIO_SCR_WIDTH_ADDR = 32'h04000002;
     localparam MMIO_SCR_HEIGHT_ADDR = 32'h04000003;
-    localparam MMIO_TARGET_LINE_ADDR = 32'h04000004;
+    localparam MMIO_VBLANK = 32'h04000004;
+    localparam MMIO_PPU_CMDRAM_ADDR = 32'h04000005;
     localparam MMIO_CRAM_ADDR = 32'h09000000;
     localparam MMIO_CMDRAM_ADDR = 32'h0a000000;
 
@@ -132,7 +135,8 @@ module Core (
             MMIO_BTN_ADDR: ram_mapped_dout = {30'b0, btn};
             MMIO_SCR_WIDTH_ADDR: ram_mapped_dout = 640; // TODO: don't hardcode
             MMIO_SCR_HEIGHT_ADDR: ram_mapped_dout = 480; // TODO: don't hardcode
-            MMIO_TARGET_LINE_ADDR: ram_mapped_dout = {22'b0, target_line};
+            MMIO_VBLANK: ram_mapped_dout = {31'b0, line >= vga::V_ACTIVE};
+            MMIO_PPU_CMDRAM_ADDR: ram_mapped_dout = {24'b0, cmdram_r_addr};
         endcase
     end
 

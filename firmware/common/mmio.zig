@@ -8,16 +8,20 @@ pub fn readButtons() u2 {
     return @intCast(ptr.*);
 }
 
-pub fn readTargetLine() u10 {
+pub fn readVblank() bool {
     const ptr = @as(*volatile u32, @ptrFromInt(0x10000010));
-    return @intCast(ptr.*);
+    return ptr.* != 0; // TODO: remove the comparison
 }
 
-pub fn waitForNextLine() u10 {
-    const prev = readTargetLine();
-    var line = prev;
-    while (line == prev) line = readTargetLine();
-    return line;
+pub fn waitForVblank() void {
+    while (!readVblank()) {}
+}
+
+pub const CmdramAddr = u8;
+
+pub fn readPpuCmdramAddr() CmdramAddr {
+    const ptr = @as(*volatile u32, @ptrFromInt(0x10000014));
+    return @intCast(ptr.*);
 }
 
 pub const PpuRamWordAddr = u12;
@@ -29,8 +33,6 @@ pub fn writeCram(addr: CramAddr, color: u32) void {
     const ptr = @as(*volatile u32, @ptrFromInt(0x24000000 + @as(u32, @intCast(addr)) * 4));
     ptr.* = color;
 }
-
-pub const CmdramAddr = u8;
 
 pub fn writeCmdram(addr: CmdramAddr, cmd: u64) void {
     const ptr = @as(*volatile u64, @ptrFromInt(0x28000000 + @as(u32, @intCast(addr)) * @sizeOf(u64)));

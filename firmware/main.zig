@@ -143,17 +143,12 @@ fn main() !void {
 
         try renderer.cmdTiles(0, 8, char_height, @alignCast(text.ptr), @intCast(text.len), getFontRamAddr(0, 0), 3, 1, 1, 0, 1);
 
-        var line = mmio.waitForNextLine();
-        while (line != 0) {
-            line = mmio.waitForNextLine();
-        }
+        mmio.waitForVblank();
 
-        while (line < common.HEIGHT) {
-            var command_encoder = CommandEncoder.init();
-            renderer.renderLine(&command_encoder, line);
+        var command_encoder = CommandEncoder.init();
+        for (0..common.HEIGHT) |line| {
+            renderer.renderLine(&command_encoder, @intCast(line));
             command_encoder.writeCommand(CommandEncoder.Command.endLine());
-
-            line = mmio.waitForNextLine();
         }
     }
 }

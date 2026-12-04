@@ -1,3 +1,4 @@
+const std = @import("std");
 const common = @import("../common/common.zig");
 const mmio = @import("../common/mmio.zig");
 
@@ -74,13 +75,29 @@ pub const CommandEncoder = struct {
     };
 
     addr: mmio.CmdramAddr,
+    last_ppu_addr: mmio.CmdramAddr,
 
     pub fn init() CommandEncoder {
-        return .{ .addr = 0 };
+        return .{ .addr = 0, .last_ppu_addr = getLastPpuAddr() };
+    }
+
+    fn getLastPpuAddr() mmio.CmdramAddr {
+        if (mmio.readVblank()) {
+            return std.math.maxInt(mmio.CmdramAddr);
+        }
+
+        return mmio.readPpuCmdramAddr();
+    }
+
+    fn waitForPpu(self: *CommandEncoder) void {
+        while (self.addr == self.last_ppu_addr) {
+            self.last_ppu_addr = getLastPpuAddr();
+        }
     }
 
     pub fn writeCommand(self: *CommandEncoder, cmd: Command) void {
+        self.waitForPpu();
         mmio.writeCmdram(self.addr, @bitCast(cmd));
-        self.addr += 1;
+        self.addr +%= 1;
     }
 };

@@ -24,12 +24,13 @@ module Ppu (
     input logic [3:0] cram_w_strobe,
     input logic [CRAM_DATA_WIDTH-1:0] cram_din,
 
+    output logic [CMDRAM_ADDR_WIDTH-1:0] cmdram_r_addr,
     input logic [CMDRAM_ADDR_WIDTH-1:0] cmdram_w_addr,
     input logic [7:0] cmdram_w_strobe,
     input logic [COMMAND_SIZE-1:0] cmdram_din,
 
     output Rgb color,
-    output logic [9:0] cpu_target_line
+    output logic [9:0] line
 );
     logic [9:0] x;
     logic [9:0] y;
@@ -44,21 +45,9 @@ module Ppu (
         .y  (y)
     );
 
-    logic [9:0] target_line;
-    assign target_line = y == vga::SCREEN ? 0 : y + 1;
+    assign line = y;
 
-    // Bank selector
     logic bank_sel = 0;
-    logic [2:0] bank_sync = '0;  // [0],[1] = synchronizer, [2] = previous value for edge detect
-    //logic cpu_bank_sel = 0;
-
-    always_ff @(posedge cpu_clk) begin
-        bank_sync <= {bank_sync[1:0], bank_sel};
-        if (bank_sync[2] != bank_sync[1]) begin
-            //cpu_bank_sel        <= bank_sync[1];
-            cpu_target_line <= target_line;
-        end
-    end
 
     // RAM
     logic [RAM_DATA_WIDTH-1:0] prev_ram_dout;
@@ -85,27 +74,24 @@ module Ppu (
     );
 
     // Command RAM
-    logic [CMDRAM_ADDR_WIDTH-1:0] cmdram_r_addr;
-    logic [COMMAND_SIZE-1:0] cmdram_douts_raw[2];
-    for (genvar i = 0; i < 2; i++) begin : cmdram
-        SinglePortRam #(
-            .ADDR_WIDTH(CMDRAM_ADDR_WIDTH),
-            .DATA_WIDTH(COMMAND_SIZE),
-            .SIZE      (CMDRAM_SIZE)
-        ) cmdram (
-            .r_clk (clk),
-            .r_addr(cmdram_r_addr),
-            .dout  (cmdram_douts_raw[i]),
+    logic [COMMAND_SIZE-1:0] cmdram_dout;
+    SinglePortRam #(
+        .ADDR_WIDTH(CMDRAM_ADDR_WIDTH),
+        .DATA_WIDTH(COMMAND_SIZE),
+        .SIZE      (CMDRAM_SIZE)
+    ) cmdram (
+        .r_clk (clk),
+        .r_addr(cmdram_r_addr),
+        .dout  (cmdram_dout),
 
-            .w_clk(cpu_clk),
-            .w_addr(cmdram_w_addr),
-            .w_strobe(i == !bank_sel ? cmdram_w_strobe : '0),  // TODO: use cpu_bank_sel?
-            .din(cmdram_din)
-        );
-    end
+        .w_clk(cpu_clk),
+        .w_addr(cmdram_w_addr),
+        .w_strobe(cmdram_w_strobe),
+        .din(cmdram_din)
+    );
 
     logic [COMMAND_SIZE-1:0] command;
-    assign command = cmdram_douts_raw[bank_sel];
+    assign command = cmdram_dout;
 
     // Line buffer
     RgbaLanes lines_din;
@@ -255,7 +241,7 @@ module Ppu (
     end
 
     always_ff @(posedge clk) begin
-        if (x == vga::LINE - 1) begin
+        if (x == vga::LINE - 1 && y == vga::SCREEN) begin
             // Fetch next command
             cmdram_r_addr <= 0;
         end else if (x == vga::LINE) begin
