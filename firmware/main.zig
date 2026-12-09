@@ -1,8 +1,10 @@
 const std = @import("std");
-const common = @import("common/common.zig");
-const mmio = @import("common/mmio.zig");
-const CommandEncoder = @import("ppu/command_encoder.zig").CommandEncoder;
-const Renderer = @import("ppu/renderer.zig").Renderer;
+const common = @import("common/mod.zig");
+const mmio = common.mmio;
+const Kernel = @import("kernel/Kernel.zig");
+const ppu = @import("ppu/mod.zig");
+const WindowServer = @import("window_server/mod.zig").WindowServer;
+const Compositor = @import("compositor/Compositor.zig");
 
 export fn _start() linksection(".text.start") callconv(.naked) noreturn {
     asm volatile (
@@ -34,13 +36,13 @@ export fn _init() noreturn {
     @setRuntimeSafety(false);
 
     // Main
-    main() catch {};
+    main() catch mmio.writeLed(0x1f); // TODO: write error code
 
     // Loop forever
     while (true) {}
 }
 
-const font_data = @embedFile("font.bin");
+const font_data: [2048]u8 linksection(".ppu_data") = @embedFile("font.bin").*;
 
 const char_width = 8;
 const char_height = 8;
@@ -50,31 +52,39 @@ fn getFontRamAddr(char: u8, y: u3) [*]const u8 {
     return font_data[@as(usize, @intCast(char)) * char_height + @as(usize, @intCast(y)) ..].ptr;
 }
 
-const text align(4) = "Hello, World! This is a very looong text";
+const text: [40]u8 align(4) linksection(".ppu_data") = "Hello, World! This is a very looong text".*;
 
 var buffer: [4096]u8 = undefined;
 
 fn main() !void {
-    // Get screen params
-    //const screen_width = readScreenWidth();
-    //const screen_height = readScreenHeight();
+    // Kernel
+    var kernel = Kernel.init();
+    defer kernel.deinit();
 
-    // PPU
-
-    // Palette
-    mmio.writeCram(0, common.Rgba.initPremultiplied(0xff, 0x00, 0xff, 0xff).toRawBits());
-    mmio.writeCram(1, common.Rgba.initPremultiplied(0x00, 0x00, 0x00, 0x00).toRawBits());
-    mmio.writeCram(2, common.Rgba.initPremultiplied(0xff, 0xff, 0xff, 0xff).toRawBits());
-    mmio.writeCram(3, common.Rgba.initPremultiplied(0xff, 0x00, 0x00, 0xff).toRawBits());
-    mmio.writeCram(4, common.Rgba.initPremultiplied(0x00, 0xff, 0x00, 0xff).toRawBits());
-    mmio.writeCram(5, common.Rgba.initPremultiplied(0x00, 0x00, 0xff, 0xff).toRawBits());
-
+    // Allocator
     var allocator = std.heap.FixedBufferAllocator.init(&buffer);
 
-    var renderer = try Renderer.init(allocator.allocator());
-    defer renderer.deinit();
+    // Window server
+    var window_srv = WindowServer.init(allocator.allocator(), &kernel);
+    defer window_srv.deinit();
 
-    const ground_y = 440;
+    // Compositor
+    const compositor = Compositor.init(&kernel, &window_srv);
+
+    // Program
+
+    const pid = try kernel.createProcess();
+    defer kernel.killProcess(pid) catch unreachable;
+
+    const WIDTH = 400;
+    const HEIGHT = 300;
+
+    const window_id = try window_srv.createWindow(pid, WIDTH, HEIGHT, .{ .border = true, .title_bar = true, .background = true });
+    defer window_srv.destroyWindow(window_id) catch unreachable;
+
+    var renderer = try window_srv.getWindowRenderer(pid, window_id);
+
+    const ground_y = 270;
     const ground_color = common.Rgba.init(0x20, 0x80, 0x20, 0xff);
     //     const ball_color = common.Rgba.initPremultiplied(0xff, 0x80, 0x00, 0x7f);
     //     const radius = 100;
@@ -112,7 +122,7 @@ fn main() !void {
 
         // Draw
 
-        renderer.clear();
+        try compositor.drawWindows();
 
         // Sky and sun
         //         for (0..ground_y) |y| {
@@ -129,26 +139,20 @@ fn main() !void {
         //                 try renderer.cmdFill(@intCast(x0), @intCast(y), @intCast(x1 - x0), 1, ball_color);
         //             }
         //         }
-        try renderer.cmdFill(0, 0, common.WIDTH, ground_y, common.Rgba.init(0x10, 0x20, 0x60, 0xff));
+        try renderer.cmdFill(0, 0, WIDTH, ground_y, common.Rgba.init(0x10, 0x20, 0x60, 0xff));
 
         // Ground
-        try renderer.cmdFill(0, ground_y, common.WIDTH, common.HEIGHT - ground_y, ground_color);
+        try renderer.cmdFill(0, ground_y, WIDTH, HEIGHT - ground_y, ground_color);
 
         // Text
-        const text2 = "SPA";
+        const text2 = "SPAN :)";
         for (0..text2.len) |i| {
             const c = text2[i];
             try renderer.cmdSprite(@intCast(i * char_width), 0, char_width, char_height, getFontRamAddr(c, 0), 0, 1, 1);
         }
 
-        try renderer.cmdTiles(0, 8, char_height, @alignCast(text.ptr), @intCast(text.len), getFontRamAddr(0, 0), 3, 1, 1, 0, 1);
+        try renderer.cmdTiles(0, 8, char_height, &text, @intCast(text.len), getFontRamAddr(0, 0), 3, 1, 1, 0, 1);
 
-        mmio.waitForVblank();
-
-        var command_encoder = CommandEncoder.init();
-        for (0..common.HEIGHT) |line| {
-            renderer.renderLine(&command_encoder, @intCast(line));
-            command_encoder.writeCommand(CommandEncoder.Command.endLine());
-        }
+        try compositor.renderFrame();
     }
 }
